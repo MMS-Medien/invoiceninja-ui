@@ -9,7 +9,7 @@
  */
 
 import classNames from 'classnames';
-import { Fragment, useRef } from 'react';
+import { Fragment, ReactNode, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MdWarning } from 'react-icons/md';
 import reactStringReplace from 'react-string-replace';
@@ -36,6 +36,7 @@ interface Props {
   invoiceSum?: InvoiceSum | InvoiceSumInclusive;
   relationType: RelationType;
   onChange: (property: keyof ProductTableResource, value: unknown) => unknown;
+  children?: ReactNode;
 }
 
 export function InvoiceTotals(props: Props) {
@@ -125,8 +126,8 @@ export function InvoiceTotals(props: Props) {
       <div className="px-6">
         <div
           className={classNames('divide-y divide-dashed', {
-            'divide-[#09090B1A]': !reactSettings.dark_mode,
-            'divide-[#1f2e41]': reactSettings.dark_mode,
+            'divide-[#09090B1A]': colors.$0 === 'light',
+            'divide-[#2E2E34]': colors.$0 === 'dark',
           })}
         >
           {variables.map((variable, index) => (
@@ -431,6 +432,8 @@ export function InvoiceTotals(props: Props) {
               )}
             </Fragment>
           ))}
+
+          {props.children}
         </div>
       </div>
     </Card>

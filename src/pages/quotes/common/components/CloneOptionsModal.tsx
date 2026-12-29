@@ -10,6 +10,7 @@
 
 import dayjs from 'dayjs';
 import { useSetAtom } from 'jotai';
+import { cloneDeep } from 'lodash';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MdControlPointDuplicate } from 'react-icons/md';
@@ -22,6 +23,10 @@ import { PurchaseOrder } from '$app/common/interfaces/purchase-order';
 import { Quote } from '$app/common/interfaces/quote';
 import { RecurringInvoice } from '$app/common/interfaces/recurring-invoice';
 import { CloneOption } from '$app/components/CloneOption';
+import {
+  getLineEntries,
+  withLineEntries,
+} from '$app/components/e-invoice/line-fields/fields';
 import { EntityActionElement } from '$app/components/EntityActionElement';
 import { FileClock } from '$app/components/icons/FileClock';
 import { Files } from '$app/components/icons/Files';
@@ -60,7 +65,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
 
   const cloneToQuote = () => {
     setQuote({
-      ...quote,
+      ...cloneDeep(quote),
       id: '',
       number: '',
       documents: [],
@@ -88,7 +93,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
 
   const cloneToCredit = () => {
     setCredit({
-      ...quote,
+      ...cloneDeep(quote),
       id: '',
       number: '',
       documents: [],
@@ -105,6 +110,11 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
       paid_to_date: 0,
       design_id: company.settings.credit_design_id,
       client: undefined,
+      e_invoice: withLineEntries(
+        withLineEntries(quote.e_invoice, 'Invoice', []),
+        'CreditNote',
+        getLineEntries(quote.e_invoice, 'Invoice')
+      ) as Quote['e_invoice'],
     });
 
     setIsModalVisible(false);
@@ -116,7 +126,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
 
   const cloneToRecurringInvoice = () => {
     setRecurringInvoice({
-      ...(quote as unknown as RecurringInvoice),
+      ...(cloneDeep(quote) as unknown as RecurringInvoice),
       id: '',
       number: '',
       documents: [],
@@ -132,6 +142,11 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
       partial_due_date: '',
       design_id: company.settings.invoice_design_id,
       client: undefined,
+      e_invoice: withLineEntries(
+        quote.e_invoice,
+        'Invoice',
+        []
+      ) as RecurringInvoice['e_invoice'],
     });
 
     setIsModalVisible(false);
@@ -143,7 +158,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
 
   const cloneToPurchaseOrder = () => {
     setPurchaseOrder({
-      ...(quote as unknown as PurchaseOrder),
+      ...(cloneDeep(quote) as unknown as PurchaseOrder),
       id: '',
       number: '',
       documents: [],
@@ -160,6 +175,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
       expense_id: '',
       design_id: company.settings.purchase_order_design_id,
       vendor: undefined,
+      location_id: '',
     });
 
     setIsModalVisible(false);
@@ -171,7 +187,7 @@ export function CloneOptionsModal({ quote, dropdown }: Props) {
 
   const cloneToInvoice = () => {
     setInvoice({
-      ...quote,
+      ...cloneDeep(quote),
       id: '',
       number: '',
       documents: [],

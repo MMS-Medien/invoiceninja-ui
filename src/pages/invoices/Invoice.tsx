@@ -35,6 +35,8 @@ import {
 } from '$app/common/queries/sockets';
 import { Banner } from '$app/components/Banner';
 import { Page } from '$app/components/Breadcrumbs';
+import { normalizeLineEntries } from '$app/components/e-invoice/line-fields/fields';
+import { useEInvoiceLinesAlignment } from '$app/components/e-invoice/line-fields/useEInvoiceLinesAlignment';
 import { Default } from '$app/components/layouts/Default';
 import { PreviousNextNavigation } from '$app/components/PreviousNextNavigation';
 import { QuickbooksDepositDisabledAlert } from '$app/components/QuickbooksDepositDisabledAlert';
@@ -45,6 +47,7 @@ import { EInvoiceComponent } from '../settings';
 import { useCheckEInvoiceValidation } from '../settings/e-invoice/common/hooks/useCheckEInvoiceValidation';
 import { invoiceAtom } from './common/atoms';
 import { AddUninvoicedItemsButton } from './common/components/AddUninvoicedItemsButton';
+import { InvoicePaymentParams } from './common/components/InvoicePayment';
 import { useTabs } from './common/hooks/useTabs';
 import { useInvoiceUtilities } from './create/hooks/useInvoiceUtilities';
 import { useActions } from './edit/components/Actions';
@@ -79,6 +82,12 @@ export default function Invoice() {
 
   const { actions, modal } = useActions({ invoice });
 
+  useEInvoiceLinesAlignment({
+    resource: invoice,
+    setResource: setInvoice,
+    root: 'Invoice',
+  });
+
   const { validationResponse } = useCheckEInvoiceValidation({
     resource: invoice,
     enableQuery:
@@ -99,6 +108,7 @@ export default function Invoice() {
   const [saveChanges, setSaveChanges] = useState<boolean>(false);
   const [isDefaultTerms, setIsDefaultTerms] = useState<boolean>(false);
   const [isDefaultFooter, setIsDefaultFooter] = useState<boolean>(false);
+  const [payment, setPayment] = useState<InvoicePaymentParams>();
 
   const save = useHandleSave({
     setErrors,
@@ -106,11 +116,14 @@ export default function Invoice() {
     isDefaultFooter,
     isFormBusy,
     setIsFormBusy,
+    payment,
+    setPayment,
   });
 
   const tabs = useTabs({
     invoice,
     eInvoiceValidationResponse: validationResponse,
+    errors,
   });
 
   const pages: Page[] = [
@@ -133,6 +146,11 @@ export default function Invoice() {
         (lineItem) => (lineItem._id = lineItem._id || v4())
       );
 
+      _invoice.e_invoice = normalizeLineEntries(
+        _invoice.e_invoice,
+        'Invoice'
+      ) as InvoiceType['e_invoice'];
+
       setInvoice(_invoice);
 
       if (_invoice?.client) {
@@ -140,6 +158,10 @@ export default function Invoice() {
       }
     }
   }, [data]);
+
+  useEffect(() => {
+    setPayment(undefined);
+  }, [id]);
 
   useEffect(() => {
     invoice && calculateInvoiceSum(invoice);
@@ -258,6 +280,8 @@ export default function Invoice() {
                   eInvoiceValidationEntityResponse: validationResponse,
                   triggerValidationQuery,
                   setTriggerValidationQuery,
+                  payment,
+                  setPayment,
                 }}
               />
             </div>

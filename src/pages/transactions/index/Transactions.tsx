@@ -14,6 +14,7 @@ import {
   useEntityTagFilterColumns,
   useTagFilterCleanup,
 } from '$app/common/hooks/useEntityTagFilters';
+import { useEntityUserFilterColumns } from '$app/common/hooks/useEntityUserFilters';
 import { TAG_ENTITY_TYPES } from '$app/common/interfaces/tag';
 import { Default } from '$app/components/layouts/Default';
 import { useTranslation } from 'react-i18next';
@@ -35,7 +36,10 @@ import { Guard } from '$app/common/guards/Guard';
 import { or } from '$app/common/guards/guards/or';
 import { permission } from '$app/common/guards/guards/permission';
 import { useCustomBulkActions } from '../common/hooks/useCustomBulkActions';
-import { useHasPermission } from '$app/common/hooks/permissions/useHasPermission';
+import {
+  useAdmin,
+  useHasPermission,
+} from '$app/common/hooks/permissions/useHasPermission';
 import { useActions } from '../common/hooks/useActions';
 import { DataTableColumnsPicker } from '$app/components/DataTableColumnsPicker';
 import {
@@ -61,6 +65,8 @@ export default function Transactions() {
   const navigate = useNavigate();
   const hasPermission = useHasPermission();
 
+  const { isAdmin, isOwner } = useAdmin();
+
   const pages = [{ name: t('transactions'), href: '/transactions' }];
 
   const actions = useActions();
@@ -75,11 +81,16 @@ export default function Transactions() {
   const selectedColumns =
     reactSettings?.react_table_columns?.transaction || defaultColumns;
   const shouldShowTagFilter = selectedColumns.includes('tags');
+  const shouldShowUserFilter = selectedColumns.includes('user');
   const filterColumns = useEntityTagFilterColumns(
     TAG_ENTITY_TYPES.bankTransaction,
     'bank_transaction_tag_ids',
     { enabled: shouldShowTagFilter }
   );
+  const userFilterColumns = useEntityUserFilterColumns({
+    user: shouldShowUserFilter,
+    assignedUser: false,
+  });
 
   useTagFilterCleanup(shouldShowTagFilter, 'bank_transaction_tag_ids');
 
@@ -158,7 +169,9 @@ export default function Transactions() {
           resource="transaction"
           endpoint={`/api/v1/bank_transactions?sort=id|desc&active_banks=true${
             shouldShowTagFilter ? '&include=tags' : ''
-          }${shouldShowTagFilter ? '' : '&tag_ids='}`}
+          }${shouldShowTagFilter ? '' : '&tag_ids='}${
+            shouldShowUserFilter ? '' : '&user_ids='
+          }`}
           bulkRoute="/api/v1/bank_transactions/bulk"
           columns={columns}
           linkToCreate="/transactions/create"
@@ -168,29 +181,33 @@ export default function Transactions() {
           customFilters={filters}
           customBulkActions={customBulkActions}
           customFilterPlaceholder="status"
-          filterColumns={shouldShowTagFilter ? filterColumns : undefined}
+          filterColumns={[
+            ...userFilterColumns,
+            ...(shouldShowTagFilter ? filterColumns : []),
+          ]}
           rightSide={
             <div className="flex items-center space-x-2">
-              {((isHosted() && (proPlan() || enterprisePlan())) ||
-                isSelfHosted()) && (
-                <Button
-                  type="secondary"
-                  onClick={() =>
-                    navigate('/settings/bank_accounts/transaction_rules')
-                  }
-                >
-                  <span className="mr-2">
-                    {
-                      <Icon
-                        element={MdRuleFolder}
-                        size={20}
-                        color={colors.$3}
-                      />
+              {(isAdmin || isOwner) &&
+                ((isHosted() && (proPlan() || enterprisePlan())) ||
+                  isSelfHosted()) && (
+                  <Button
+                    type="secondary"
+                    onClick={() =>
+                      navigate('/settings/bank_accounts/transaction_rules')
                     }
-                  </span>
-                  {t('rules')}
-                </Button>
-              )}
+                  >
+                    <span className="mr-2">
+                      {
+                        <Icon
+                          element={MdRuleFolder}
+                          size={20}
+                          color={colors.$3}
+                        />
+                      }
+                    </span>
+                    {t('rules')}
+                  </Button>
+                )}
 
               <DataTableColumnsPicker
                 table="transaction"

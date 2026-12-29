@@ -17,11 +17,13 @@ import reactStringReplace from 'react-string-replace';
 import styled from 'styled-components';
 import { useColorScheme } from '$app/common/colors';
 import { useInvoiceEditorPaths } from '$app/common/hooks/useInvoiceEditor';
-import { date, endpoint, trans } from '$app/common/helpers';
+import { date, endpoint, useTrans } from '$app/common/helpers';
 import { request } from '$app/common/helpers/request';
 import { route } from '$app/common/helpers/route';
+import { useHasPermission } from '$app/common/hooks/permissions/useHasPermission';
 import { useCompanyTimeFormat } from '$app/common/hooks/useCompanyTimeFormat';
 import { useCurrentCompanyDateFormats } from '$app/common/hooks/useCurrentCompanyDateFormats';
+import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
 import { GenericManyResponse } from '$app/common/interfaces/generic-many-response';
 import { PurchaseOrderActivity } from '$app/common/interfaces/purchase-order-activity';
 import { Card } from '$app/components/cards';
@@ -38,14 +40,20 @@ const Box = styled.div`
 `;
 
 export function useGenerateActivityElement() {
+  const trans = useTrans();
   const invoicePaths = useInvoiceEditorPaths();
   const [t] = useTranslation();
+
+  const hasPermission = useHasPermission();
+  const disableNavigation = useDisableNavigation();
 
   return (activity: PurchaseOrderActivity) => {
     let text = trans(`activity_${activity.activity_type_id}`, {});
 
     const replacements = {
-      client: (
+      client: disableNavigation('client', null) ? (
+        activity.client?.label
+      ) : (
         <Link to={route('/clients/:id', { id: activity.client?.hashed_id })}>
           {activity.client?.label}
         </Link>
@@ -53,7 +61,9 @@ export function useGenerateActivityElement() {
 
       user: activity.user?.label ?? t('system'),
 
-      invoice: (
+      invoice: disableNavigation('invoice', null) ? (
+        activity?.invoice?.label
+      ) : (
         <Link
           to={route(invoicePaths.edit, {
             id: activity.invoice?.hashed_id,
@@ -63,7 +73,9 @@ export function useGenerateActivityElement() {
         </Link>
       ),
 
-      recurring_invoice: (
+      recurring_invoice: disableNavigation('recurring_invoice', null) ? (
+        activity?.recurring_invoice?.label
+      ) : (
         <Link
           to={route('/recurring_invoices/:id/edit', {
             id: activity?.recurring_invoice?.hashed_id,
@@ -73,7 +85,9 @@ export function useGenerateActivityElement() {
         </Link>
       ),
 
-      contact: (
+      contact: !hasPermission('edit_client') ? (
+        activity?.contact?.label
+      ) : (
         <Link
           to={route('/clients/:id/edit', {
             id: activity?.contact?.hashed_id,
@@ -93,7 +107,9 @@ export function useGenerateActivityElement() {
 
       payment_amount: activity?.payment_amount?.label,
 
-      payment: (
+      payment: disableNavigation('payment', null) ? (
+        activity?.payment?.label
+      ) : (
         <Link
           to={route('/payments/:id/edit', { id: activity?.payment?.hashed_id })}
         >
