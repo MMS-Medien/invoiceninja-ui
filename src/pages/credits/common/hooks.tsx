@@ -66,6 +66,7 @@ import { Icon } from '$app/components/icons/Icon';
 import { DropdownElement } from '$app/components/dropdown/DropdownElement';
 import { Tooltip } from '$app/components/Tooltip';
 import { useEntityCustomFields } from '$app/common/hooks/useEntityCustomFields';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { useScheduleEmailRecord } from '$app/pages/invoices/common/hooks/useScheduleEmailRecord';
 import { usePrintPdf } from '$app/pages/invoices/common/hooks/usePrintPdf';
 import { EntityState } from '$app/common/enums/entity-state';
@@ -103,6 +104,8 @@ import { normalizeColumnName } from '$app/common/helpers/data-table';
 import { useDisplayRunTemplateActions } from '$app/common/hooks/useDisplayRunTemplateActions';
 import { TagPills } from '$app/components/tags/TagPills';
 import { PeppolSendingStatus } from '$app/components/e-invoice/PeppolSendingStatus';
+import { useColorScheme } from '$app/common/colors';
+import { withoutFeeLineEntries } from '$app/components/e-invoice/line-fields/fields';
 
 interface CreditUtilitiesProps {
   client?: Client;
@@ -147,7 +150,7 @@ export function useCreditUtilities(props: CreditUtilitiesProps) {
   };
 
   const handleLineItemChange = (index: number, lineItem: InvoiceItem) => {
-    const lineItems = credit?.line_items || [];
+    const lineItems = [...(credit?.line_items || [])];
 
     lineItems[index] = lineItem;
 
@@ -159,14 +162,13 @@ export function useCreditUtilities(props: CreditUtilitiesProps) {
     value: unknown,
     index: number
   ) => {
-    const lineItems = credit?.line_items || [];
+    const lineItems = [...(credit?.line_items || [])];
 
     if (lineItems[index][key] === value) {
       return;
     }
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    lineItems[index][key] = value;
+
+    lineItems[index] = { ...lineItems[index], [key]: value };
 
     setCredit((current) => current && { ...current, line_items: lineItems });
   };
@@ -189,7 +191,7 @@ export function useCreditUtilities(props: CreditUtilitiesProps) {
   };
 
   const handleDeleteLineItem = (index: number) => {
-    const lineItems = credit?.line_items || [];
+    const lineItems = [...(credit?.line_items || [])];
 
     lineItems.splice(index, 1);
 
@@ -311,7 +313,11 @@ export function useCreate(props: CreateProps) {
       apiEndpoint += 'save_default_footer=true';
     }
 
-    request('POST', endpoint(apiEndpoint), credit)
+    request(
+      'POST',
+      endpoint(apiEndpoint),
+      withoutFeeLineEntries(credit, 'CreditNote')
+    )
       .then(async (response: GenericSingleResourceResponse<Credit>) => {
         if (isDefaultTerms || isDefaultFooter) {
           await refreshCompanyUsers();
@@ -761,7 +767,7 @@ export function useAllCreditColumns() {
     'date',
     'remaining',
     'archived_at',
-    // 'assigned_to', @Todo: Need to resolve relationship
+    'assigned_user',
     'client_city',
     'client_country',
     'client_postal_code',
@@ -769,7 +775,7 @@ export function useAllCreditColumns() {
     'contact_email',
     'contact_name',
     'created_at',
-    // 'created_by', @Todo: Need to resolve relationship
+    'user',
     firstCustom,
     secondCustom,
     thirdCustom,
@@ -798,6 +804,7 @@ export function useAllCreditColumns() {
 }
 
 export function useCreditColumns() {
+  const colors = useColorScheme();
   const { t } = useTranslation();
   const { dateFormat } = useCurrentCompanyDateFormats();
 
@@ -810,6 +817,7 @@ export function useCreditColumns() {
   const formatMoney = useFormatMoney();
   const reactSettings = useReactSettings();
   const resolveCountry = useResolveCountry();
+  const resolveUserName = useResolveUserName();
   const formatCustomFieldValue = useFormatCustomFieldValue();
 
   const [firstCustom, secondCustom, thirdCustom, fourthCustom] =
@@ -1061,7 +1069,7 @@ export function useCreditColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -1087,7 +1095,7 @@ export function useCreditColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -1124,6 +1132,18 @@ export function useCreditColumns() {
       id: 'due_date',
       label: t('valid_until'),
       format: (value) => date(value, dateFormat),
+    },
+    {
+      column: 'user',
+      id: 'user_id',
+      label: t('user'),
+      format: (value, credit) => resolveUserName(credit.user_id),
+    },
+    {
+      column: 'assigned_user',
+      id: 'assigned_user_id',
+      label: t('assigned_user'),
+      format: (value, credit) => resolveUserName(credit.assigned_user_id),
     },
     {
       column: 'tags',

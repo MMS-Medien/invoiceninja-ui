@@ -87,6 +87,7 @@ import { shouldShowStartTaskButton } from './helpers/task';
 import { useInvoiceTask } from './hooks/useInvoiceTask';
 import { useStart } from './hooks/useStart';
 import { useStop } from './hooks/useStop';
+import { useColorScheme } from '$app/common/colors';
 
 export const defaultColumns: string[] = [
   'status',
@@ -140,6 +141,7 @@ export function useAllTaskColumns() {
 }
 
 export function useTaskColumns() {
+  const colors = useColorScheme();
   const invoicePaths = useInvoiceEditorPaths();
   const { t } = useTranslation();
   const { dateFormat } = useCurrentCompanyDateFormats();
@@ -202,7 +204,7 @@ export function useTaskColumns() {
         <div className="flex items-center space-x-2">
           <TaskStatus entity={task} />
 
-          {task.invoice_id && (
+          {task.invoice_id && !disableNavigation('invoice', null) && (
             <Tooltip
               width="auto"
               message={t('view_invoice') as string}
@@ -260,7 +262,7 @@ export function useTaskColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),

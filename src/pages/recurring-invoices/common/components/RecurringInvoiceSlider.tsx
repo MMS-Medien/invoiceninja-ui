@@ -17,7 +17,7 @@ import { Slider } from '$app/components/cards/Slider';
 import { atom, useAtom } from 'jotai';
 import { useTranslation } from 'react-i18next';
 import { useCurrentCompanyDateFormats } from '$app/common/hooks/useCurrentCompanyDateFormats';
-import { date, endpoint, trans } from '$app/common/helpers';
+import { date, endpoint, useTrans } from '$app/common/helpers';
 import { ResourceActions } from '$app/components/ResourceActions';
 import { toast } from '$app/common/helpers/toast/toast';
 import { useQuery } from '@tanstack/react-query';
@@ -82,24 +82,31 @@ const Box = styled.div`
 `;
 
 export const useGenerateActivityElement = () => {
+  const trans = useTrans();
   const invoicePaths = useInvoiceEditorPaths();
   const [t] = useTranslation();
+
+  const disableNavigation = useDisableNavigation();
 
   return (activity: RecurringInvoiceActivity) => {
     let text = trans(`activity_${activity.activity_type_id}`, {});
 
     const replacements = {
       client: (
-        <Link to={route('/clients/:id', { id: activity.client?.hashed_id })}>
+        <DynamicLink
+          to={route('/clients/:id', { id: activity.client?.hashed_id })}
+          renderSpan={disableNavigation('client', null)}
+        >
           {activity.client?.label}
-        </Link>
+        </DynamicLink>
       ),
       invoice: (
-        <Link
+        <DynamicLink
           to={route(invoicePaths.edit, { id: activity?.invoice?.hashed_id })}
+          renderSpan={disableNavigation('invoice', null)}
         >
           {activity?.invoice?.label}
-        </Link>
+        </DynamicLink>
       ),
       user: activity.user?.label ?? t('system'),
       recurring_invoice: (

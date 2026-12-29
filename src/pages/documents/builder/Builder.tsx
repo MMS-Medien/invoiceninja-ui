@@ -13,12 +13,11 @@ import {
   BuilderContext,
   CreateDialogProps,
   Document,
-  SendDialogButtonProps,
-  SendDialogProps,
+  darkBuilderTheme,
   useBuilderStore,
 } from '@docuninja/builder2.0';
 import { useAtomValue } from 'jotai';
-import { useEffect, useState } from 'react';
+import { CSSProperties, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FaFileSignature } from 'react-icons/fa';
 import { MdSend } from 'react-icons/md';
@@ -27,11 +26,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { docuNinjaAtom } from '$app/common/atoms/docuninja';
 import { useColorScheme } from '$app/common/colors';
 import { docuNinjaEndpoint } from '$app/common/helpers';
+import { isEmbedded, openOutside, postToHost } from '$app/common/helpers/embed';
 import { request } from '$app/common/helpers/request';
 import { route, routeWithOrigin } from '$app/common/helpers/route';
 import { toast } from '$app/common/helpers/toast/toast';
-import { useDriverTour } from '$app/common/hooks/useDriverTour';
 import { useCurrentCompanyDateFormats } from '$app/common/hooks/useCurrentCompanyDateFormats';
+import { useDriverTour } from '$app/common/hooks/useDriverTour';
 import { usePreferences } from '$app/common/hooks/usePreferences';
 import { $refetch } from '$app/common/hooks/useRefetch';
 import { DocumentStatus } from '$app/common/interfaces/docuninja/api';
@@ -40,71 +40,13 @@ import { Card } from '$app/components/cards';
 import { Button } from '$app/components/forms';
 import { Icon } from '$app/components/icons/Icon';
 import { Default } from '$app/components/layouts/Default';
-import { Modal } from '$app/components/Modal';
 import { ClientCreate } from '$app/pages/invoices/common/components/ClientCreate';
 import {
   SignatorySelector,
   SignatorySwap,
 } from '../pages/blueprints/builder/Elements';
-import {
-  Alertbox,
-  ConfirmationDialog,
-  ConfirmationDialogButton,
-  CreateDialogTabButton,
-  CreateUserForm,
-  DeleteButton,
-  DeleteDialog,
-  ImportFromGoogleDrive,
-  Loading,
-  MapSignatoriesFlowButton,
-  MapSignatoriesFlowDialog,
-  RectangleSettingsButton,
-  RectangleSettingsCheckbox,
-  RectangleSettingsDialog,
-  RectangleSettingsInput,
-  RectangleSettingsLabel,
-  RectangleSettingsOptionItem,
-  RectangleSettingsOptionsList,
-  RectangleSettingsRemoveButton,
-  RectangleSettingsSaveButton,
-  RectangleSettingsSelect,
-  ToolboxContext,
-  UninviteButton,
-  UninviteDialog,
-  Upload,
-  UploadDialog,
-  ValidationErrors,
-} from './components';
-
-function SendDialog({ open, onOpenChange, content, action }: SendDialogProps) {
-  const [t] = useTranslation();
-
-  return (
-    <Modal title={t('send_confirmation')} visible={open} onClose={onOpenChange}>
-      {content}
-
-      {action}
-    </Modal>
-  );
-}
-
-function SendDialogButton({ isSubmitting }: SendDialogButtonProps) {
-  const [t] = useTranslation();
-
-  return (
-    <Button
-      className="w-full"
-      behavior="button"
-      disabled={isSubmitting}
-      onClick={() =>
-        window.dispatchEvent(new CustomEvent('builder:send.document.submit'))
-      }
-      disableWithoutIcon
-    >
-      {t('send')}
-    </Button>
-  );
-}
+import { ImportFromGoogleDrive } from './google-drive';
+import { useEmbeddedBuilderEvents } from './useEmbeddedBuilderEvents';
 
 export function CreateDialog({ open, onOpenChange }: CreateDialogProps) {
   const [t] = useTranslation();
@@ -128,10 +70,48 @@ export function CreateDialog({ open, onOpenChange }: CreateDialogProps) {
   );
 }
 
+/**
+ * The builder's three columns, stacked: the signatories and checklist (what
+ * to do next), the files, then the page. The page stays last: the builder
+ * keeps it sticky, so anything below it would slide under it on a scroll.
+ * Inline styles win over the builder's own (`display: none` below 1024px,
+ * sticky full-height columns), and in a flex column its grid columns no
+ * longer apply.
+ */
+const embeddedStack = {
+  wrapper: {
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  signatories: {
+    display: 'block',
+    order: -2,
+    position: 'static',
+    height: 'auto',
+    overflowY: 'visible',
+    paddingLeft: 0,
+    // Its width beside the page, a little wider: a select stretched across
+    // a desktop pane reads as a different control.
+    maxWidth: '24rem',
+  },
+  files: {
+    display: 'block',
+    order: -1,
+    position: 'static',
+    height: 'auto',
+    overflowY: 'visible',
+    paddingRight: 0,
+    // Its width beside the page: wider, a file's thumbnail grows to the
+    // size of the page under it and reads as a second copy.
+    maxWidth: '12.5rem',
+  },
+} satisfies Record<string, CSSProperties>;
+
 function Builder() {
   const { t, i18n } = useTranslation();
 
   const { id } = useParams();
+  const { dateFormat } = useCurrentCompanyDateFormats();
   const [searchParams] = useSearchParams();
   const isFromTemplate = searchParams.get('from_template') === 'true';
 
@@ -152,9 +132,14 @@ function Builder() {
 
   const isSmallScreen = useMediaQuery({ query: '(max-width: 640px)' });
 
-  const { preferences, update, save } = usePreferences();
+  // The builder shows its files and signatories columns only from 1024px
+  // and has no layout below that, so a narrower page loses the way to add
+  // signers. Embedded, the page is the app's pane, not the window (a phone,
+  // or a desktop window beside the app's sidebar): stack the columns there.
+  const stackColumns =
+    useMediaQuery({ query: '(max-width: 1023px)' }) && isEmbedded();
 
-  const { dateFormat } = useCurrentCompanyDateFormats();
+  const { preferences, update, save } = usePreferences();
 
   useDriverTour({
     show: Boolean(!isFromTemplate && !preferences.document_builder_tour_shown),
@@ -234,6 +219,8 @@ function Builder() {
     },
   });
 
+  useEmbeddedBuilderEvents(id);
+
   const pages: Page[] = [
     { name: t('docuninja'), href: '/docuninja' },
     {
@@ -241,6 +228,27 @@ function Builder() {
       href: route('/docuninja/:id/builder', { id }),
     },
   ];
+
+  /** Saves, then runs [next] once the save landed (not on a failure). */
+  const saveThen = (next: () => void) => {
+    const onSaved = () => {
+      cleanup();
+      next();
+    };
+
+    const cleanup = () => {
+      window.removeEventListener(
+        'builder:document.successfully.saved',
+        onSaved
+      );
+      window.removeEventListener('builder:save.error', cleanup);
+    };
+
+    window.addEventListener('builder:document.successfully.saved', onSaved);
+    window.addEventListener('builder:save.error', cleanup);
+
+    handleSave();
+  };
 
   const handleSave = () => {
     toast.processing();
@@ -341,22 +349,12 @@ function Builder() {
     );
   };
 
-  const getInvitationId = () => {
-    const currentInvitationIndex = entity?.invitations?.findIndex(
-      (invitation) => invitation.user_id === docuninjaAccount?.id
-    ) as unknown as number;
-
-    if (currentInvitationIndex === -1) {
-      return null;
-    }
-
-    const currentInvitation = entity?.invitations?.[currentInvitationIndex];
-
-    if (!entity?.invitations?.[currentInvitationIndex]?.client_contact_id) {
-      return currentInvitation?.id;
-    }
-
-    return null;
+  const getInvitation = () => {
+    return entity?.invitations?.find(
+      (invitation) =>
+        invitation.user_id === docuninjaAccount?.id &&
+        !invitation.client_contact_id
+    );
   };
 
   useEffect(() => {
@@ -389,6 +387,13 @@ function Builder() {
 
     const handleSingleSignatorySent = () => {
       toast.success('document_queued_for_sending');
+
+      // Embedded, the host app owns the navigation: it closes the builder.
+      if (isEmbedded()) {
+        postToHost('mapSignatoriesSent', { documentId: id });
+
+        return;
+      }
 
       navigate('/docuninja');
     };
@@ -463,24 +468,37 @@ function Builder() {
       breadcrumbs={pages}
       navigationTopRight={
         <div className="flex items-center gap-2">
-          {getInvitationId() && (
+          {getInvitation() && (
             <Button
               type="secondary"
               behavior="button"
-              onClick={() =>
-                window.open(
-                  routeWithOrigin(
-                    '/docuninja/sign/:document/:invitation?sig=:sig&company=:company',
-                    {
-                      document: id,
-                      invitation: getInvitationId(),
-                      sig: getInvitationId(),
-                      company: getDocuNinjaCompany()?.id,
-                    }
-                  ),
-                  '_blank'
-                )
-              }
+              onClick={() => {
+                const invitation = getInvitation();
+
+                if (!invitation) {
+                  return;
+                }
+
+                const url = routeWithOrigin(
+                  '/docuninja/sign/:document/:invitation?sig=:sig&company=:company',
+                  {
+                    document: id,
+                    invitation: invitation.id,
+                    sig: (invitation as { sig?: string | null }).sig ?? '',
+                    company: getDocuNinjaCompany()?.id,
+                  }
+                );
+
+                // Embedded, the sign page replaces this one (no new tab), so
+                // the fields placed so far are saved first, not lost.
+                if (isEmbedded()) {
+                  saveThen(() => openOutside(url));
+
+                  return;
+                }
+
+                openOutside(url);
+              }}
               disabled={isDocumentSaving || isDocumentSending}
               disableWithoutIcon
             >
@@ -534,73 +552,28 @@ function Builder() {
         style={{ borderColor: colors.$24 }}
         withoutBodyPadding
       >
-        {/* eslint-disable-next-line @typescript-eslint/ban-ts-comment */}
-        {/* @ts-ignore - BuilderContext.Provider type conflict with external types */}
         <BuilderContext.Provider
           value={{
             token: localStorage.getItem('X-DOCU-NINJA-TOKEN') as string,
             document: id as string,
-            components: {
-              skeleton: Loading,
-              createBlueprintSignatory: () => null,
-              save: () => null,
-              send: {
-                trigger: () => null,
-                dialog: SendDialog,
-                button: SendDialogButton,
-              },
-              delete: {
-                dialog: DeleteDialog,
-                button: DeleteButton,
-              },
-              upload: {
-                trigger: Upload,
-                dialog: UploadDialog,
-              },
-              confirmation: {
-                dialog: ConfirmationDialog,
-                button: ConfirmationDialogButton,
-              },
+            theme: colors.$0 === 'dark' ? darkBuilderTheme : undefined,
+            slots: {
+              helper: () => null,
+              signatorySelector: SignatorySelector,
+              signatorySwap: SignatorySwap,
               createSignatory: {
                 dialog: CreateDialog,
                 client: {
                   form: () => null,
-                  button: CreateDialogTabButton,
+                  button: () => null,
                 },
                 user: {
-                  form: CreateUserForm,
-                  button: CreateDialogTabButton,
+                  form: () => null,
+                  button: () => null,
                 },
               },
-              signatorySelector: SignatorySelector,
-              signatorySwap: SignatorySwap,
-              mapSignatoriesFlow: {
-                dialog: MapSignatoriesFlowDialog,
-                button: MapSignatoriesFlowButton,
-              },
-              uninvite: {
-                dialog: UninviteDialog,
-                button: UninviteButton,
-              },
-              validationErrors: ValidationErrors,
-              sign: () => null,
-              toolboxContext: ToolboxContext,
-              helper: () => null,
-              alert: Alertbox,
               imports: {
                 googleDrive: ImportFromGoogleDrive,
-              },
-              rectangleSettings: {
-                dialog: RectangleSettingsDialog,
-                save: RectangleSettingsSaveButton,
-                button: RectangleSettingsButton,
-                input: RectangleSettingsInput,
-                label: RectangleSettingsLabel,
-                checkbox: RectangleSettingsCheckbox,
-                select: RectangleSettingsSelect,
-                removeButton: RectangleSettingsRemoveButton,
-                optionItem: RectangleSettingsOptionItem,
-                optionsList: RectangleSettingsOptionsList,
               },
             },
             styles: {
@@ -621,7 +594,12 @@ function Builder() {
                 paddingRight: isSmallScreen ? '1rem' : '1.5rem',
                 paddingTop: '2rem',
                 paddingBottom: '3rem',
+                ...(stackColumns && embeddedStack.wrapper),
               },
+              ...(stackColumns && {
+                signatoriesWrapper: embeddedStack.signatories,
+                filesWrapper: embeddedStack.files,
+              }),
               title: {
                 paddingLeft: isSmallScreen ? '1rem' : '1.5rem',
                 paddingRight: isSmallScreen ? '1rem' : '1.5rem',
@@ -652,6 +630,9 @@ function Builder() {
               header: {
                 sticky: false,
               },
+              showSaveButton: false,
+              showSignButton: false,
+              showSendButton: false,
               leftSidebar: {
                 visible: !isNinjaDocument,
               },
@@ -674,9 +655,9 @@ function Builder() {
               undefined,
             readonly: false,
             defaultDateFormat: dateFormat as
-              | "MM/DD/YYYY"
-              | "DD/MM/YYYY"
-              | "YYYY-MM-DD",
+              | 'MM/DD/YYYY'
+              | 'DD/MM/YYYY'
+              | 'YYYY-MM-DD',
             onEntityReady: (entity) => setEntity(entity as Document),
             onEntityRefresh: (entity) => setEntity(entity as Document),
             services: {
@@ -697,7 +678,5 @@ function Builder() {
     </Default>
   );
 }
-
-export { Alertbox, ImportFromGoogleDrive } from './components';
 
 export default Builder;

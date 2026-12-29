@@ -59,6 +59,7 @@ import {
 import { invalidationQueryAtom } from '$app/common/atoms/data-table';
 import { Tooltip } from '$app/components/Tooltip';
 import { useEntityCustomFields } from '$app/common/hooks/useEntityCustomFields';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { useBulkAction } from '$app/pages/recurring-invoices/common/queries';
 import { EntityState } from '$app/common/enums/entity-state';
 import { isDeleteActionTriggeredAtom } from '$app/pages/invoices/common/components/ProductsTable';
@@ -90,6 +91,7 @@ import { normalizeColumnName } from '$app/common/helpers/data-table';
 import { SendNowAction } from './components/SendNowAction';
 import { TagPills } from '$app/components/tags/TagPills';
 import { calculateNetAmount } from '$app/common/helpers/invoices/net-amount';
+import { useColorScheme } from '$app/common/colors';
 
 interface RecurringInvoiceUtilitiesProps {
   client?: Client;
@@ -182,7 +184,7 @@ export function useRecurringInvoiceUtilities(
   };
 
   const handleDeleteLineItem = (index: number) => {
-    const lineItems = recurringInvoice?.line_items || [];
+    const lineItems = [...(recurringInvoice?.line_items || [])];
 
     lineItems.splice(index, 1);
 
@@ -626,9 +628,9 @@ export function useAllRecurringInvoiceColumns() {
     'due_date_days',
     'auto_bill',
     'archived_at',
-    // 'assigned_to', @Todo: Need to fetch the relationship.
+    'assigned_user',
     'created_at',
-    // 'created_by', @Todo: Need to fetch the relationship.
+    'user',
     firstCustom,
     secondCustom,
     thirdCustom,
@@ -649,6 +651,7 @@ export function useAllRecurringInvoiceColumns() {
 }
 
 export function useRecurringInvoiceColumns() {
+  const colors = useColorScheme();
   const { t } = useTranslation();
 
   const { dateFormat } = useCurrentCompanyDateFormats();
@@ -664,6 +667,7 @@ export function useRecurringInvoiceColumns() {
 
   const formatMoney = useFormatMoney();
   const reactSettings = useReactSettings();
+  const resolveUserName = useResolveUserName();
   const formatCustomFieldValue = useFormatCustomFieldValue();
 
   const [firstCustom, secondCustom, thirdCustom, fourthCustom] =
@@ -880,7 +884,7 @@ export function useRecurringInvoiceColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -906,7 +910,7 @@ export function useRecurringInvoiceColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -926,6 +930,20 @@ export function useRecurringInvoiceColumns() {
       id: 'updated_at',
       label: t('updated_at'),
       format: (value) => date(value, dateFormat),
+    },
+    {
+      column: 'user',
+      id: 'user_id',
+      label: t('user'),
+      format: (value, recurringInvoice) =>
+        resolveUserName(recurringInvoice.user_id),
+    },
+    {
+      column: 'assigned_user',
+      id: 'assigned_user_id',
+      label: t('assigned_user'),
+      format: (value, recurringInvoice) =>
+        resolveUserName(recurringInvoice.assigned_user_id),
     },
     {
       column: 'tags',

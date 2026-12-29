@@ -7,10 +7,16 @@ import { useLocation, useOutletContext } from 'react-router-dom';
 import reactStringReplace from 'react-string-replace';
 import { useColorScheme } from '$app/common/colors';
 import { InvoiceStatus } from '$app/common/enums/invoice-status';
-import { endpoint, trans } from '$app/common/helpers';
+import { endpoint, useTrans } from '$app/common/helpers';
 import { request } from '$app/common/helpers/request';
 import { route } from '$app/common/helpers/route';
 import { toast } from '$app/common/helpers/toast/toast';
+import {
+  useAdmin,
+  useHasPermission,
+} from '$app/common/hooks/permissions/useHasPermission';
+import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
+import { useEntityAssigned } from '$app/common/hooks/useEntityAssigned';
 import { $refetch } from '$app/common/hooks/useRefetch';
 import { useSendCooldown } from '$app/common/hooks/useSendCooldown';
 import { GenericManyResponse } from '$app/common/interfaces/generic-many-response';
@@ -42,6 +48,7 @@ export interface Context {
 const EINVOICE_ACTIVITY_TYPES = [150, 151, 152, 153] as number[];
 
 export default function Verifactu() {
+  const trans = useTrans();
   const [t] = useTranslation();
 
   const context: Context = useOutletContext();
@@ -57,6 +64,12 @@ export default function Verifactu() {
   const colors = useColorScheme();
   const location = useLocation();
   const queryClient = useQueryClient();
+
+  const { isAdmin, isOwner } = useAdmin();
+
+  const hasPermission = useHasPermission();
+  const entityAssigned = useEntityAssigned();
+  const disableNavigation = useDisableNavigation();
 
   const VALIDATION_ENTITIES = ['invoice', 'client', 'company'];
 
@@ -121,7 +134,9 @@ export default function Verifactu() {
       </Link>
     );
 
-    const clientElement = (
+    const clientElement = disableNavigation('client', invoice?.client) ? (
+      invoice?.client?.display_name
+    ) : (
       <Link to={route('/clients/:id', { id: invoice?.client_id })}>
         {invoice?.client?.display_name}
       </Link>
@@ -199,17 +214,19 @@ export default function Verifactu() {
                         </Link>
                       )}
 
-                      {entity === 'client' && (
-                        <Link
-                          to={route('/clients/:id/edit', {
-                            id: invoice?.client_id,
-                          })}
-                        >
-                          {t('edit_client')}
-                        </Link>
-                      )}
+                      {entity === 'client' &&
+                        (hasPermission('edit_client') ||
+                          entityAssigned(invoice?.client)) && (
+                          <Link
+                            to={route('/clients/:id/edit', {
+                              id: invoice?.client_id,
+                            })}
+                          >
+                            {t('edit_client')}
+                          </Link>
+                        )}
 
-                      {entity === 'company' && (
+                      {entity === 'company' && (isAdmin || isOwner) && (
                         <Link to="/settings/company_details">
                           {t('settings')}
                         </Link>

@@ -10,19 +10,25 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AxiosResponse } from 'axios';
-import { cloneDeep, get, set } from 'lodash';
+import { get } from 'lodash';
 import { Dispatch, ReactNode, SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MdCheckCircle } from 'react-icons/md';
-import { useLocation, useOutletContext } from 'react-router-dom';
+import { Navigate, useLocation, useOutletContext } from 'react-router-dom';
 import reactStringReplace from 'react-string-replace';
 import { useColorScheme } from '$app/common/colors';
 import { InvoiceStatus } from '$app/common/enums/invoice-status';
-import { endpoint, trans } from '$app/common/helpers';
+import { endpoint, useTrans } from '$app/common/helpers';
 import { request } from '$app/common/helpers/request';
 import { route } from '$app/common/helpers/route';
 import { toast } from '$app/common/helpers/toast/toast';
+import {
+  useAdmin,
+  useHasPermission,
+} from '$app/common/hooks/permissions/useHasPermission';
 import { useCurrentCompany } from '$app/common/hooks/useCurrentCompany';
+import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
+import { useEntityAssigned } from '$app/common/hooks/useEntityAssigned';
 import { $refetch } from '$app/common/hooks/useRefetch';
 import { useSendCooldown } from '$app/common/hooks/useSendCooldown';
 import { Credit } from '$app/common/interfaces/credit';
@@ -30,7 +36,11 @@ import { GenericManyResponse } from '$app/common/interfaces/generic-many-respons
 import { InvoiceActivity } from '$app/common/interfaces/invoice-activity';
 import { ValidationBag } from '$app/common/interfaces/validation-bag';
 import { Card, Element } from '$app/components/cards';
-import { Button, Link } from '$app/components/forms';
+import {
+  withCreditReference,
+  withOrderReference,
+} from '$app/components/e-invoice/line-fields/fields';
+import { Button, InputField, Link } from '$app/components/forms';
 import { Icon } from '$app/components/icons/Icon';
 import { InvoiceSelector } from '$app/components/invoices/InvoiceSelector';
 import {
@@ -55,6 +65,7 @@ export const VALIDATION_ENTITIES = ['credit', 'client', 'company'];
 const EINVOICE_ACTIVITY_TYPES = [145, 146, 147] as number[];
 
 export default function EInvoice() {
+  const trans = useTrans();
   const [t] = useTranslation();
 
   const queryClient = useQueryClient();
@@ -62,6 +73,12 @@ export default function EInvoice() {
   const location = useLocation();
   const colors = useColorScheme();
   const company = useCurrentCompany();
+
+  const { isAdmin, isOwner } = useAdmin();
+
+  const hasPermission = useHasPermission();
+  const entityAssigned = useEntityAssigned();
+  const disableNavigation = useDisableNavigation();
 
   const context: Context = useOutletContext();
 
@@ -74,7 +91,10 @@ export default function EInvoice() {
     errors,
   } = context;
 
+  const isCreatePage = location.pathname.includes('/create');
+
   const displayEInvoiceAndStatusCard =
+    !isCreatePage &&
     company?.settings.e_invoice_type === 'PEPPOL' &&
     company?.tax_data?.acts_as_sender;
 
@@ -118,6 +138,45 @@ export default function EInvoice() {
     },
   });
 
+  const handleReferenceChange = (number: string, date: string) => {
+    if (!number && !get(credit, 'e_invoice.CreditNote.BillingReference')) {
+      return;
+    }
+
+    setCredit(
+      (current) =>
+        current && {
+          ...current,
+          e_invoice: withCreditReference(
+            current.e_invoice,
+            number,
+            date
+          ) as Credit['e_invoice'],
+        }
+    );
+  };
+
+  const orderReference =
+    get(credit, 'e_invoice.CreditNote.OrderReference.ID.value') || '';
+
+  const handleOrderReferenceChange = (value: string) => {
+    if (value === orderReference) {
+      return;
+    }
+
+    setCredit(
+      (current) =>
+        current && {
+          ...current,
+          e_invoice: withOrderReference(
+            current.e_invoice,
+            'CreditNote',
+            value
+          ) as Credit['e_invoice'],
+        }
+    );
+  };
+
   const handleSend = () => {
     toast.processing();
 
@@ -142,7 +201,9 @@ export default function EInvoice() {
       </Link>
     );
 
-    const clientElement = (
+    const clientElement = disableNavigation('client', credit?.client) ? (
+      credit?.client?.display_name
+    ) : (
       <Link to={route('/clients/:id', { id: credit?.client_id })}>
         {credit?.client?.display_name}
       </Link>
@@ -156,6 +217,10 @@ export default function EInvoice() {
 
     return text;
   };
+
+  if (isCreatePage && credit && !credit.client_id) {
+    return <Navigate to="/credits/create" replace />;
+  }
 
   return (
     <>
@@ -222,17 +287,19 @@ export default function EInvoice() {
                           </Link>
                         )}
 
-                        {entity === 'client' && (
-                          <Link
-                            to={route('/clients/:id/edit', {
-                              id: credit?.client_id,
-                            })}
-                          >
-                            {t('edit_client')}
-                          </Link>
-                        )}
+                        {entity === 'client' &&
+                          (hasPermission('edit_client') ||
+                            entityAssigned(credit?.client)) && (
+                            <Link
+                              to={route('/clients/:id/edit', {
+                                id: credit?.client_id,
+                              })}
+                            >
+                              {t('edit_client')}
+                            </Link>
+                          )}
 
-                        {entity === 'company' && (
+                        {entity === 'company' && (isAdmin || isOwner) && (
                           <Link to="/settings/company_details">
                             {t('settings')}
                           </Link>
@@ -348,43 +415,38 @@ export default function EInvoice() {
                   ''
                 ) as string | undefined
               }
-              onChange={(value) => {
-                const updatedCredit = cloneDeep(credit) as Credit;
-                set(
-                  updatedCredit,
-                  'e_invoice.CreditNote.BillingReference.0.InvoiceDocumentReference.ID',
-                  value.number
-                );
-                set(
-                  updatedCredit,
-                  'e_invoice.CreditNote.BillingReference.0.InvoiceDocumentReference.IssueDate',
-                  value.date
-                );
-                setCredit(updatedCredit);
-              }}
-              onClearButtonClick={() => {
-                const updatedCredit = cloneDeep(credit) as Credit;
-                set(
-                  updatedCredit,
-                  'e_invoice.CreditNote.BillingReference.0.InvoiceDocumentReference.ID',
-                  ''
-                );
-                set(
-                  updatedCredit,
-                  'e_invoice.CreditNote.BillingReference.0.InvoiceDocumentReference.IssueDate',
-                  ''
-                );
-                setCredit(updatedCredit);
-              }}
+              onChange={(value) =>
+                handleReferenceChange(value.number, value.date)
+              }
+              onClearButtonClick={() => handleReferenceChange('', '')}
               errorMessage={
                 errors?.errors?.[
-                  'e_invoice.CreditNote.BillingReference.0.InvoiceDocumentReference.ID'
+                  'e_invoice.BillingReference.0.InvoiceDocumentReference.ID'
                 ]
               }
             />
           </Element>
         </Card>
       ) : null}
+
+      {company?.settings.e_invoice_type === 'PEPPOL' && (
+        <Card title={t('order_reference')}>
+          <Element
+            leftSide={t('order_number')}
+            leftSideHelp={t('order_reference_help')}
+          >
+            <InputField
+              changeOverride
+              debounceTimeout={0}
+              value={orderReference}
+              onValueChange={handleOrderReferenceChange}
+              errorMessage={
+                errors?.errors?.['e_invoice.OrderReference.ID.value']
+              }
+            />
+          </Element>
+        </Card>
+      )}
     </>
   );
 }

@@ -14,10 +14,10 @@ import { route } from '$app/common/helpers/route';
 import { useFormatMoney } from '$app/common/hooks/money/useFormatMoney';
 import { useCurrentCompany } from '$app/common/hooks/useCurrentCompany';
 import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { Transaction } from '$app/common/interfaces/transactions';
 import { DynamicLink } from '$app/components/DynamicLink';
 import { Tooltip } from '$app/components/Tooltip';
-import { Link } from '$app/components/forms';
 import { EntityStatus } from '$app/pages/transactions/components/EntityStatus';
 import { useTranslation } from 'react-i18next';
 import { useCleanDescriptionText } from './useCleanDescription';
@@ -35,8 +35,10 @@ import {
 import { DataTableColumnsExtended } from '$app/pages/invoices/common/hooks/useInvoiceColumns';
 import classNames from 'classnames';
 import { TagPills } from '$app/components/tags/TagPills';
+import { useColorScheme } from '$app/common/colors';
 
 export function useTransactionColumns() {
+  const colors = useColorScheme();
   const invoicePaths = useInvoiceEditorPaths();
   const { t } = useTranslation();
 
@@ -50,6 +52,7 @@ export function useTransactionColumns() {
   const formatMoney = useFormatMoney();
   const disableNavigation = useDisableNavigation();
   const cleanDescriptionText = useCleanDescriptionText();
+  const resolveUserName = useResolveUserName();
 
   const columns: DataTableColumnsExtended<Transaction, TransactionColumns> = [
     {
@@ -139,7 +142,7 @@ export function useTransactionColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(cleanDescriptionText(value as string)),
@@ -168,9 +171,13 @@ export function useTransactionColumns() {
         return (
           <div className="flex space-x-2">
             {ids.map((id, index) => (
-              <Link key={id} to={route(invoicePaths.edit, { id })}>
+              <DynamicLink
+                key={id}
+                to={route(invoicePaths.edit, { id })}
+                renderSpan={disableNavigation('invoice', null)}
+              >
                 {t('invoice')} #{index + 1}
-              </Link>
+              </DynamicLink>
             ))}
           </div>
         );
@@ -189,9 +196,12 @@ export function useTransactionColumns() {
           <div className="flex space-x-1">
             {expenseIds.map((id, index) => (
               <div key={id} className="flex">
-                <Link to={route('/expenses/:id/edit', { id })}>
+                <DynamicLink
+                  to={route('/expenses/:id/edit', { id })}
+                  renderSpan={disableNavigation('expense', null)}
+                >
                   {t('expense')} #{index + 1}
-                </Link>
+                </DynamicLink>
 
                 <span>{expenseIds.length - 1 !== index && ','}</span>
               </div>
@@ -199,6 +209,12 @@ export function useTransactionColumns() {
           </div>
         );
       },
+    },
+    {
+      column: 'user',
+      id: 'user_id',
+      label: t('user'),
+      format: (value, transaction) => resolveUserName(transaction.user_id),
     },
     {
       column: 'tags',
