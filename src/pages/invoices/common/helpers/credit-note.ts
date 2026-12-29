@@ -9,8 +9,13 @@
  */
 
 import dayjs from 'dayjs';
+import { cloneDeep } from 'lodash';
 import { Credit } from '$app/common/interfaces/credit';
 import { Invoice } from '$app/common/interfaces/invoice';
+import {
+  getLineEntries,
+  withLineEntries,
+} from '$app/components/e-invoice/line-fields/fields';
 
 export function buildPeppolCreditNote(
   invoice: Invoice,
@@ -18,7 +23,7 @@ export function buildPeppolCreditNote(
   date = dayjs().format('YYYY-MM-DD')
 ) {
   return {
-    ...(invoice as unknown as Credit),
+    ...(cloneDeep(invoice) as unknown as Credit),
     id: '',
     number: '',
     documents: [],
@@ -37,18 +42,22 @@ export function buildPeppolCreditNote(
     client: undefined,
     // The API treats a populated invoice_id as an invoice reversal command.
     invoice_id: '',
-    e_invoice: {
-      CreditNote: {
-        BillingReference: [
-          {
-            InvoiceDocumentReference: {
-              ID: invoice.number,
-              IssueDate: invoice.date,
+    e_invoice: withLineEntries(
+      {
+        CreditNote: {
+          BillingReference: [
+            {
+              InvoiceDocumentReference: {
+                ID: invoice.number,
+                IssueDate: invoice.date,
+              },
             },
-          },
-        ],
+          ],
+        },
       },
-    },
+      'CreditNote',
+      getLineEntries(invoice.e_invoice, 'Invoice')
+    ),
   } as unknown as Credit;
 }
 
@@ -58,7 +67,7 @@ export function buildClonedCredit(
   date = dayjs().format('YYYY-MM-DD')
 ) {
   return {
-    ...(invoice as unknown as Credit),
+    ...(cloneDeep(invoice) as unknown as Credit),
     id: '',
     number: '',
     documents: [],

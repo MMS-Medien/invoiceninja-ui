@@ -23,6 +23,7 @@ import { Tooltip } from '$app/components/Tooltip';
 import { useTranslation } from 'react-i18next';
 import { InvoiceStatus } from '../components/InvoiceStatus';
 import { useEntityCustomFields } from '$app/common/hooks/useEntityCustomFields';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { useReactSettings } from '$app/common/hooks/useReactSettings';
 import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
 import { DynamicLink } from '$app/components/DynamicLink';
@@ -45,6 +46,7 @@ import { normalizeColumnName } from '$app/common/helpers/data-table';
 import { TagPills } from '$app/components/tags/TagPills';
 import { PeppolSendingStatus } from '$app/components/e-invoice/PeppolSendingStatus';
 import { calculateNetAmount } from '$app/common/helpers/invoices/net-amount';
+import { useColorScheme } from '$app/common/colors';
 
 export type DataTableColumnsExtended<TResource = any, TColumn = string> = {
   column: TColumn;
@@ -124,6 +126,8 @@ export function useAllInvoiceColumns() {
     'tax_amount',
     'created_at',
     'updated_at',
+    'user',
+    'assigned_user',
     'project',
     'tags',
     'recurring_invoice',
@@ -133,6 +137,7 @@ export function useAllInvoiceColumns() {
 }
 
 export function useInvoiceColumns(): DataTableColumns<Invoice> {
+  const colors = useColorScheme();
   const invoicePaths = useInvoiceEditorPaths();
   const invoiceColumns = useAllInvoiceColumns();
   type InvoiceColumns = (typeof invoiceColumns)[number];
@@ -154,6 +159,7 @@ export function useInvoiceColumns(): DataTableColumns<Invoice> {
 
   const formatMoney = useFormatMoney();
   const resolveCountry = useResolveCountry();
+  const resolveUserName = useResolveUserName();
   const formatCustomFieldValue = useFormatCustomFieldValue();
 
   const [firstCustom, secondCustom, thirdCustom, fourthCustom] =
@@ -276,7 +282,7 @@ export function useInvoiceColumns(): DataTableColumns<Invoice> {
       format: (value, invoice) => (
         <DynamicLink
           to={route('/projects/:id', { id: invoice.project_id })}
-          renderSpan={disableNavigation('invoice', invoice.project)}
+          renderSpan={disableNavigation('project', invoice.project)}
         >
           {invoice?.project?.name ?? ''}
         </DynamicLink>
@@ -518,7 +524,7 @@ export function useInvoiceColumns(): DataTableColumns<Invoice> {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -544,7 +550,7 @@ export function useInvoiceColumns(): DataTableColumns<Invoice> {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -599,6 +605,18 @@ export function useInvoiceColumns(): DataTableColumns<Invoice> {
       id: 'updated_at',
       label: t('last_updated'),
       format: (value) => date(value, dateFormat),
+    },
+    {
+      column: 'user',
+      id: 'user_id',
+      label: t('user'),
+      format: (_value, invoice) => resolveUserName(invoice.user_id),
+    },
+    {
+      column: 'assigned_user',
+      id: 'assigned_user_id',
+      label: t('assigned_user'),
+      format: (_value, invoice) => resolveUserName(invoice.assigned_user_id),
     },
     {
       column: 'tags',

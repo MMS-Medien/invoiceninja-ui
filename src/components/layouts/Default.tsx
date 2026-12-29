@@ -17,8 +17,10 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { useColorScheme } from '$app/common/colors';
 import { isDemo, isHosted, isSelfHosted, trans } from '$app/common/helpers';
+import { isEmbedded } from '$app/common/helpers/embed';
 import { useCurrentCompanyUser } from '$app/common/hooks/useCurrentCompanyUser';
 import { useCurrentUser } from '$app/common/hooks/useCurrentUser';
+import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
 import { usePreventNavigation } from '$app/common/hooks/usePreventNavigation';
 import { useReactSettings } from '$app/common/hooks/useReactSettings';
 import { useUnlockButtonForHosted } from '$app/common/hooks/useUnlockButtonForHosted';
@@ -36,6 +38,7 @@ import {
 import { QuickCreatePopover } from '$app/components/QuickCreatePopover';
 import { Search } from '$app/pages/dashboard/components/Search';
 import CommonProps from '../../common/interfaces/common-props.interface';
+import { AccountPlanExpired } from '../banners/AccountPlanExpired';
 import { ActivateCompany } from '../banners/ActivateCompany';
 import { EInvoiceCredits } from '../banners/EInvoiceCredits';
 import { PriceIncreaseBanner } from '../banners/PriceIncrease';
@@ -43,7 +46,6 @@ import { VerifyEmail } from '../banners/VerifyEmail';
 import { VerifyPhone } from '../banners/VerifyPhone';
 import { Feedback } from '../Feedback';
 import { Notifications } from '../Notifications';
-import { AccountPlanExpired } from '../banners/AccountPlanExpired';
 import { useNavigation } from './common/navigation';
 import { DesktopSidebar } from './components/DesktopSidebar';
 import { MobileSidebar } from './components/MobileSidebar';
@@ -79,6 +81,7 @@ export function Default(props: Props) {
   const user = useCurrentUser();
   const companyUser = useCurrentCompanyUser();
   const reactSettings = useReactSettings();
+  const disableNavigation = useDisableNavigation();
 
   const isMiniSidebar = Boolean(reactSettings.show_mini_sidebar);
 
@@ -118,9 +121,11 @@ export function Default(props: Props) {
             </span>
           </span>
 
-          <div className="flex justify-center">
-            <Link to={`/invoices/${data.id}/edit`}>{t('view_invoice')}</Link>
-          </div>
+          {!disableNavigation('invoice', data) && (
+            <div className="flex justify-center">
+              <Link to={`/invoices/${data.id}/edit`}>{t('view_invoice')}</Link>
+            </div>
+          )}
         </div>,
         {
           duration: 8000,
@@ -131,6 +136,33 @@ export function Default(props: Props) {
   });
 
   const navigate = useNavigate();
+
+  // Embedded in the Invoice Ninja app, which draws its own title, back
+  // button and navigation: only the page's own actions and its content.
+  if (isEmbedded()) {
+    const topRight =
+      navigationTopRightElement?.element || props.navigationTopRight;
+
+    return (
+      <div style={{ backgroundColor: colors.$23 }}>
+        {topRight && (
+          <div
+            style={{ backgroundColor: colors.$1, borderColor: colors.$5 }}
+            className="sticky top-0 z-10 flex justify-end items-center border-b px-4 py-2 space-x-3"
+          >
+            {topRight}
+          </div>
+        )}
+
+        <main
+          style={{ color: colors.$3 }}
+          className="p-2 md:p-4"
+        >
+          {props.children}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -160,12 +192,13 @@ export function Default(props: Props) {
         })}
       >
         <div
-          style={{ backgroundColor: colors.$1 }}
-          className="sticky top-0 z-10 flex-shrink-0 flex h-16 border-b shadow"
+          style={{ backgroundColor: colors.$1, borderColor: colors.$5 }}
+          className="sticky top-0 z-10 flex-shrink-0 flex h-16 border-b"
         >
           <button
             type="button"
-            className="px-4 border-r border-gray-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 md:hidden"
+            className="px-4 border-r focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 md:hidden"
+            style={{ borderColor: colors.$5 }}
             onClick={() => setSidebarOpen(true)}
           >
             <span className="sr-only">Open sidebar</span>
@@ -173,13 +206,13 @@ export function Default(props: Props) {
           </button>
 
           <div
-            className="flex-1 px-4 xl:px-8 flex items-center"
+            className="flex-1 min-w-0 px-4 xl:px-8 flex items-center"
             data-cy="topNavbar"
           >
-            <div className="flex flex-1 items-center space-x-4">
+            <div className="flex flex-1 min-w-0 items-center space-x-4">
               <h2
                 style={{ color: colors.$3 }}
-                className="text-sm md:text-lg whitespace-nowrap"
+                className="min-w-0 text-sm md:text-lg whitespace-nowrap truncate"
               >
                 {props.title}
               </h2>
@@ -188,7 +221,7 @@ export function Default(props: Props) {
               <Search />
             </div>
 
-            <div className="ml-4 flex items-center md:ml-6 space-x-2 lg:space-x-3">
+            <div className="ml-4 flex flex-shrink-0 items-center md:ml-6 space-x-2 lg:space-x-3">
               <Notifications />
 
               {shouldShowUnlockButton && (
@@ -205,7 +238,8 @@ export function Default(props: Props) {
                   onClick={() => {
                     if (
                       isHosted() ||
-                      import.meta.env.VITE_ENABLE_NEW_ACCOUNT_MANAGEMENT === 'true'
+                      import.meta.env.VITE_ENABLE_NEW_ACCOUNT_MANAGEMENT ===
+                        'true'
                     ) {
                       return navigate('/settings/account_management');
                     }
@@ -303,7 +337,7 @@ export function Default(props: Props) {
         <main className="flex-1">
           {(props.breadcrumbs || props.topRight || props.afterBreadcrumbs) &&
             props.breadcrumbs.length > 0 && (
-              <div className="pt-4 px-4 md:px-6 md:pt-6 dark:text-gray-100 flex flex-col lg:flex-row lg:justify-between lg:items-center space-y-4 lg:space-y-0">
+              <div className="pt-4 px-4 md:px-6 md:pt-6 flex flex-col lg:flex-row lg:justify-between lg:items-center space-y-4 lg:space-y-0">
                 <div className="flex items-center w-full">
                   {props.breadcrumbs && (
                     <Breadcrumbs pages={props.breadcrumbs} />
@@ -318,7 +352,7 @@ export function Default(props: Props) {
 
           <div
             style={{ color: colors.$3, backgroundColor: colors.$23 }}
-            className="p-4 xl:px-6 dark:text-gray-100"
+            className="p-4 xl:px-6"
           >
             {props.children}
           </div>

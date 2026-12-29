@@ -21,14 +21,18 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useDispatch } from 'react-redux';
 import { useColorScheme } from '$app/common/colors';
 import { endpoint } from '$app/common/helpers';
 import { request } from '$app/common/helpers/request';
 import { toast } from '$app/common/helpers/toast/toast';
 import { useCurrentCompany } from '$app/common/hooks/useCurrentCompany';
-import { useRefreshCompanyUsers } from '$app/common/hooks/useRefreshCompanyUsers';
+import { $refetch } from '$app/common/hooks/useRefetch';
+import { Client } from '$app/common/interfaces/client';
+import { GenericSingleResourceResponse } from '$app/common/interfaces/generic-api-response';
 import { Invoice } from '$app/common/interfaces/invoice';
 import { ValidationBag } from '$app/common/interfaces/validation-bag';
+import { updateChanges } from '$app/common/stores/slices/company-users';
 import { EInvoiceType } from '$app/pages/settings';
 import { Card, Element } from '../cards';
 import { InputField, SelectField } from '../forms';
@@ -37,14 +41,32 @@ type Entity = 'company' | 'invoice' | 'client';
 
 interface Props {
   entity: Entity;
+  entityId?: string;
   currentEInvoice: EInvoiceType;
   isInvoiceLevel?: boolean;
   invoice?: Invoice | undefined;
   setInvoice?: Dispatch<SetStateAction<Invoice | undefined>>;
 }
 
-interface PaymentMeansFormComponent {
-  saveEInvoice: () => void;
+interface PaymentMeansValues {
+  entity: Entity;
+  entity_id: string | undefined;
+  payment_means: {
+    code: string;
+    iban: string | null;
+    bic_swift: string;
+    payer_bank_account: string;
+    account_holder: string;
+    bsb_sort: string;
+    card_type: string;
+    card_number: string;
+    card_holder: string;
+  }[];
+}
+
+export interface PaymentMeansFormComponent {
+  getValues: () => PaymentMeansValues;
+  saveEInvoice: (values?: PaymentMeansValues) => Promise<boolean | undefined>;
 }
 
 interface PaymentMeans {
@@ -322,16 +344,72 @@ export const PaymentMeans = forwardRef<PaymentMeansFormComponent, Props>(
 
     const [t] = useTranslation();
 
-    const refreshCompanyUsers = useRefreshCompanyUsers();
+    const dispatch = useDispatch();
+
+    const isClientLevel = props.entity === 'client';
+    const eInvoice = isClientLevel ? props.currentEInvoice : company.e_invoice;
 
     const [errors, setErrors] = useState<ValidationBag | null>(null);
 
-    const form = useFormik({
+    const refreshClient = () => {
+      request(
+        'GET',
+        endpoint('/api/v1/clients/:id', { id: props.entityId })
+      ).then((response: GenericSingleResourceResponse<Client>) => {
+        dispatch(
+          updateChanges({
+            object: 'company',
+            property: 'e_invoice',
+            value: response.data.data.e_invoice || {},
+          })
+        );
+
+        $refetch(['clients']);
+      });
+    };
+
+    const submitPaymentMeans = (values: PaymentMeansValues) => {
+      toast.processing();
+      setErrors(null);
+
+      return request(
+        'POST',
+        endpoint('/api/v1/einvoice/configurations'),
+        isClientLevel && !values.payment_means[0].code
+          ? { ...values, payment_means: [] }
+          : values
+      )
+        .then(() => {
+          toast.success('saved_einvoice_details');
+
+          if (isClientLevel) {
+            refreshClient();
+          }
+
+          return true;
+        })
+        .catch((error: AxiosError<ValidationBag>) => {
+          if (error.response?.status === 422) {
+            toast.dismiss();
+
+            setErrors(error.response.data);
+
+            return false;
+          }
+
+          toast.error();
+
+          return false;
+        });
+    };
+
+    const form = useFormik<PaymentMeansValues>({
       initialValues: {
         entity: props.entity,
+        entity_id: props.entityId,
         payment_means: [
           {
-            code: '1',
+            code: isClientLevel ? '' : '1',
             iban: null,
             bic_swift: '',
             payer_bank_account: '',
@@ -344,34 +422,23 @@ export const PaymentMeans = forwardRef<PaymentMeansFormComponent, Props>(
         ],
       },
       onSubmit: (values, { setSubmitting }) => {
-        toast.processing();
-        setErrors(null);
-
-        request('POST', endpoint('/api/v1/einvoice/configurations'), values)
-          .then(() => {
-            toast.success('saved_einvoice_details');
-
-            refreshCompanyUsers();
-          })
-          .catch((error: AxiosError<ValidationBag>) => {
-            if (error.response?.status === 422) {
-              toast.dismiss();
-
-              setErrors(error.response.data);
-
-              return;
-            }
-
-            toast.error();
-          })
-          .finally(() => setSubmitting(false));
+        return submitPaymentMeans(values).finally(() => setSubmitting(false));
       },
     });
 
     useImperativeHandle(ref, () => {
       return {
-        saveEInvoice() {
-          form.submitForm();
+        getValues() {
+          return form.values;
+        },
+        saveEInvoice(values) {
+          if (!values) {
+            return form.submitForm();
+          }
+
+          form.setValues(values, false);
+
+          return submitPaymentMeans(values);
         },
       };
     }, [form.values]);
@@ -388,68 +455,59 @@ export const PaymentMeans = forwardRef<PaymentMeansFormComponent, Props>(
     useEffect(() => {
       form.setFieldValue(
         'payment_means.0.code',
-        get(
-          company.e_invoice,
-          'Invoice.PaymentMeans.0.PaymentMeansCode.value'
-        ) || '1'
+        get(eInvoice, 'Invoice.PaymentMeans.0.PaymentMeansCode.value') ||
+          (isClientLevel ? '' : '1')
       );
       form.setFieldValue(
         'payment_means.0.iban',
         get(
-          company.e_invoice,
+          eInvoice,
           'Invoice.PaymentMeans.0.PayeeFinancialAccount.ID.value'
         ) || null
       );
       form.setFieldValue(
         'payment_means.0.bic_swift',
         get(
-          company.e_invoice,
+          eInvoice,
           'Invoice.PaymentMeans.0.PayeeFinancialAccount.FinancialInstitutionBranch.FinancialInstitution.ID.value'
         ) || ''
       );
       form.setFieldValue(
         'payment_means.0.account_holder',
-        get(
-          company.e_invoice,
-          'Invoice.PaymentMeans.0.PayeeFinancialAccount.Name'
-        ) || ''
+        get(eInvoice, 'Invoice.PaymentMeans.0.PayeeFinancialAccount.Name') || ''
       );
       form.setFieldValue(
         'payment_means.0.payer_bank_account',
         get(
-          company.e_invoice,
+          eInvoice,
           'Invoice.PaymentMeans.0.PayerFinancialAccount.ID.value'
         ) || ''
       );
       form.setFieldValue(
         'payment_means.0.bsb_sort',
         get(
-          company.e_invoice,
+          eInvoice,
           'Invoice.PaymentMeans.0.PayeeFinancialAccount.SortCode.value'
         ) || ''
       );
       form.setFieldValue(
         'payment_means.0.card_type',
-        get(
-          company.e_invoice,
-          'Invoice.PaymentMeans.0.CardAccount.NetworkID.value'
-        ) || ''
+        get(eInvoice, 'Invoice.PaymentMeans.0.CardAccount.NetworkID.value') ||
+          ''
       );
       form.setFieldValue(
         'payment_means.0.card_number',
         get(
-          company.e_invoice,
+          eInvoice,
           'Invoice.PaymentMeans.0.CardAccount.PrimaryAccountNumberID.value'
         ) || ''
       );
       form.setFieldValue(
         'payment_means.0.card_holder',
-        get(
-          company.e_invoice,
-          'Invoice.PaymentMeans.0.CardAccount.HolderName.value'
-        ) || ''
+        get(eInvoice, 'Invoice.PaymentMeans.0.CardAccount.HolderName.value') ||
+          ''
       );
-    }, [company.e_invoice]);
+    }, [eInvoice]);
 
     return (
       <Card
@@ -465,7 +523,8 @@ export const PaymentMeans = forwardRef<PaymentMeansFormComponent, Props>(
               form.setFieldValue('payment_means.0.code', value)
             }
             errorMessage={errors?.errors?.['payment_means.0.code']}
-            dismissable={false}
+            withBlank={isClientLevel}
+            dismissable={isClientLevel}
             customSelector
           >
             {Object.entries(PAYMENT_MEANS_CODE_LIST).map(([key, label]) => (

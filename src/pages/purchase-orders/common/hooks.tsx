@@ -52,6 +52,7 @@ import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
 import { useDisplayRunTemplateActions } from '$app/common/hooks/useDisplayRunTemplateActions';
 import { useEntityCustomFields } from '$app/common/hooks/useEntityCustomFields';
 import { useEntityPageIdentifier } from '$app/common/hooks/useEntityPageIdentifier';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { useFormatCustomFieldValue } from '$app/common/hooks/useFormatCustomFieldValue';
 import { useFormatNumber } from '$app/common/hooks/useFormatNumber';
 import { useReactSettings } from '$app/common/hooks/useReactSettings';
@@ -191,12 +192,12 @@ export function useAllPurchaseOrderColumns() {
     'date',
     'due_date',
     'archived_at',
-    // 'assigned_to', @Todo: Need to resolve relationship
+    'assigned_user',
     // 'client', @Todo: Need to resolve relationship (client+po?)
     'contact_email',
     'contact_name',
     'created_at',
-    // 'created_by', @Todo: Need to resolve relationship
+    'user',
     firstCustom,
     secondCustom,
     thirdCustom,
@@ -225,6 +226,7 @@ export function usePurchaseOrderColumns() {
   const reactSettings = useReactSettings();
   const disableNavigation = useDisableNavigation();
   const formatCustomFieldValue = useFormatCustomFieldValue();
+  const resolveUserName = useResolveUserName();
 
   const purchaseOrderColumns = useAllPurchaseOrderColumns();
   type PurchaseOrderColumns = (typeof purchaseOrderColumns)[number];
@@ -337,9 +339,12 @@ export function usePurchaseOrderColumns() {
         label: t('vendor'),
         format: (field, purchaseOrder) =>
           purchaseOrder.vendor && (
-            <Link to={route('/vendors/:id', { id: purchaseOrder.vendor.id })}>
+            <DynamicLink
+              to={route('/vendors/:id', { id: purchaseOrder.vendor.id })}
+              renderSpan={disableNavigation('vendor', purchaseOrder.vendor)}
+            >
               {purchaseOrder.vendor.name}
-            </Link>
+            </DynamicLink>
           ),
       },
       {
@@ -348,11 +353,12 @@ export function usePurchaseOrderColumns() {
         label: t('expense'),
         format: (field, purchaseOrder) =>
           purchaseOrder.expense && (
-            <Link
+            <DynamicLink
               to={route('/expenses/:id/edit', { id: purchaseOrder.expense.id })}
+              renderSpan={disableNavigation('expense', purchaseOrder.expense)}
             >
               {purchaseOrder.expense.number}
-            </Link>
+            </DynamicLink>
           ),
       },
       {
@@ -387,10 +393,13 @@ export function usePurchaseOrderColumns() {
         format: (value, purchaseOrder) =>
           purchaseOrder.vendor &&
           purchaseOrder.vendor?.contacts?.length > 0 && (
-            <Link to={route('/vendors/:id', { id: purchaseOrder.id })}>
+            <DynamicLink
+              to={route('/vendors/:id', { id: purchaseOrder.id })}
+              renderSpan={disableNavigation('vendor', purchaseOrder.vendor)}
+            >
               {purchaseOrder.vendor.contacts[0].first_name}{' '}
               {purchaseOrder.vendor.contacts[0].last_name}
-            </Link>
+            </DynamicLink>
           ),
       },
       {
@@ -468,6 +477,20 @@ export function usePurchaseOrderColumns() {
         id: 'exchange_rate',
         label: t('exchange_rate'),
         format: (value) => formatNumber(value),
+      },
+      {
+        column: 'user',
+        id: 'user_id',
+        label: t('user'),
+        format: (value, purchaseOrder) =>
+          resolveUserName(purchaseOrder.user_id),
+      },
+      {
+        column: 'assigned_user',
+        id: 'assigned_user_id',
+        label: t('assigned_user'),
+        format: (value, purchaseOrder) =>
+          resolveUserName(purchaseOrder.assigned_user_id),
       },
       {
         column: 'tags',
@@ -549,6 +572,7 @@ export function useActions(params: ActionsParams = {}) {
   const bulk = useBulk();
   const navigate = useNavigate();
   const markSent = useMarkSent();
+  const hasPermission = useHasPermission();
   const disableNavigation = useDisableNavigation();
   const printPdf = usePrintPdf({ entity: 'purchase_order' });
   const downloadPdf = useDownloadPdf({ resource: 'purchase_order' });
@@ -707,7 +731,8 @@ export function useActions(params: ActionsParams = {}) {
         </EntityActionElement>
       ),
     (purchaseOrder) =>
-      Boolean(!purchaseOrder.expense_id.length) && (
+      Boolean(!purchaseOrder.expense_id.length) &&
+      hasPermission('create_expense') && (
         <EntityActionElement
           {...(!dropdown && {
             key: 'convert_to_expense',

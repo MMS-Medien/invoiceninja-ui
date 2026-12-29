@@ -55,6 +55,7 @@ import { useDisableNavigation } from '$app/common/hooks/useDisableNavigation';
 import { useDisplayRunTemplateActions } from '$app/common/hooks/useDisplayRunTemplateActions';
 import { useEntityCustomFields } from '$app/common/hooks/useEntityCustomFields';
 import { useEntityPageIdentifier } from '$app/common/hooks/useEntityPageIdentifier';
+import { useResolveUserName } from '$app/common/hooks/useEntityUserFilters';
 import { useFormatCustomFieldValue } from '$app/common/hooks/useFormatCustomFieldValue';
 import { useFormatNumber } from '$app/common/hooks/useFormatNumber';
 import { useReactSettings } from '$app/common/hooks/useReactSettings';
@@ -78,6 +79,7 @@ import { Divider } from '$app/components/cards/Divider';
 import { DynamicLink } from '$app/components/DynamicLink';
 import { SelectOption } from '$app/components/datatables/Actions';
 import { DropdownElement } from '$app/components/dropdown/DropdownElement';
+import { withoutFeeLineEntries } from '$app/components/e-invoice/line-fields/fields';
 import { EntityActionElement } from '$app/components/EntityActionElement';
 import { EntityStatus } from '$app/components/EntityStatus';
 import { Icon } from '$app/components/icons/Icon';
@@ -106,6 +108,7 @@ import { isQuoteCancellable } from './helpers';
 import { useApprove } from './hooks/useApprove';
 import { useBulkAction } from './hooks/useBulkAction';
 import { useMarkSent } from './hooks/useMarkSent';
+import { useColorScheme } from '$app/common/colors';
 
 export type ChangeHandler = <T extends keyof Quote>(
   property: T,
@@ -231,7 +234,7 @@ export function useQuoteUtilities(props: QuoteUtilitiesProps) {
   };
 
   const handleDeleteLineItem = (index: number) => {
-    const lineItems = quote?.line_items || [];
+    const lineItems = [...(quote?.line_items || [])];
 
     lineItems.splice(index, 1);
 
@@ -314,7 +317,11 @@ export function useCreate(props: CreateProps) {
       apiEndpoint += 'save_default_footer=true';
     }
 
-    request('POST', endpoint(apiEndpoint), quote)
+    request(
+      'POST',
+      endpoint(apiEndpoint),
+      withoutFeeLineEntries(quote, 'Invoice')
+    )
       .then(async (response: GenericSingleResourceResponse<Quote>) => {
         if (isDefaultTerms || isDefaultFooter) {
           await refreshCompanyUsers();
@@ -771,7 +778,7 @@ export function useAllQuoteColumns() {
     'date',
     'valid_until',
     'archived_at',
-    // 'assigned_to',  @Todo: Need to fetch the relationship
+    'assigned_user',
     'client_city',
     'client_country',
     'client_postal_code',
@@ -779,7 +786,7 @@ export function useAllQuoteColumns() {
     'contact_email',
     'contact_name',
     'created_at',
-    // 'created_by', @Todo: Need to resolve relationship
+    'user',
     firstCustom,
     secondCustom,
     thirdCustom,
@@ -807,6 +814,7 @@ export function useAllQuoteColumns() {
 }
 
 export function useQuoteColumns() {
+  const colors = useColorScheme();
   const invoicePaths = useInvoiceEditorPaths();
   const { t } = useTranslation();
   const { dateFormat } = useCurrentCompanyDateFormats();
@@ -824,6 +832,7 @@ export function useQuoteColumns() {
   const formatMoney = useFormatMoney();
   const reactSettings = useReactSettings();
   const resolveCountry = useResolveCountry();
+  const resolveUserName = useResolveUserName();
   const formatCustomFieldValue = useFormatCustomFieldValue();
 
   const quoteViewedAt = useCallback((quote: Quote) => {
@@ -1121,7 +1130,7 @@ export function useQuoteColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -1147,7 +1156,7 @@ export function useQuoteColumns() {
             <div className="w-full max-h-48 overflow-auto whitespace-normal break-all">
               <article
                 className={classNames('prose prose-sm', {
-                  'prose-invert': !reactSettings?.dark_mode,
+                  'prose-invert': colors.$0 === 'light',
                 })}
                 dangerouslySetInnerHTML={{
                   __html: sanitizeHTML(value as string),
@@ -1178,6 +1187,18 @@ export function useQuoteColumns() {
       id: 'updated_at',
       label: t('last_updated'),
       format: (value) => date(value, dateFormat),
+    },
+    {
+      column: 'user',
+      id: 'user_id',
+      label: t('user'),
+      format: (value, quote) => resolveUserName(quote.user_id),
+    },
+    {
+      column: 'assigned_user',
+      id: 'assigned_user_id',
+      label: t('assigned_user'),
+      format: (value, quote) => resolveUserName(quote.assigned_user_id),
     },
     {
       column: 'tags',

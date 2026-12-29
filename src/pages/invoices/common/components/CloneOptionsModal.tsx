@@ -10,6 +10,7 @@
 
 import dayjs from 'dayjs';
 import { useSetAtom } from 'jotai';
+import { cloneDeep } from 'lodash';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MdControlPointDuplicate } from 'react-icons/md';
@@ -23,6 +24,10 @@ import { PurchaseOrder } from '$app/common/interfaces/purchase-order';
 import { Quote } from '$app/common/interfaces/quote';
 import { RecurringInvoice } from '$app/common/interfaces/recurring-invoice';
 import { CloneOption } from '$app/components/CloneOption';
+import {
+  withLineEntries,
+  withOrderReference,
+} from '$app/components/e-invoice/line-fields/fields';
 import { EntityActionElement } from '$app/components/EntityActionElement';
 import { FileClock } from '$app/components/icons/FileClock';
 import { Files } from '$app/components/icons/Files';
@@ -65,7 +70,7 @@ export function CloneOptionsModal(props: Props) {
 
   const cloneToInvoice = () => {
     setInvoice({
-      ...invoice,
+      ...cloneDeep(invoice),
       id: '',
       number: '',
       documents: [],
@@ -81,6 +86,11 @@ export function CloneOptionsModal(props: Props) {
       paid_to_date: 0,
       backup: undefined,
       client: undefined,
+      e_invoice: withOrderReference(
+        invoice.e_invoice,
+        'Invoice',
+        ''
+      ) as Invoice['e_invoice'],
     });
 
     navigate(`${invoicePaths.create}?action=clone`);
@@ -88,7 +98,7 @@ export function CloneOptionsModal(props: Props) {
 
   const cloneToQuote = () => {
     setQuote({
-      ...(invoice as unknown as Quote),
+      ...(cloneDeep(invoice) as unknown as Quote),
       id: '',
       number: '',
       documents: [],
@@ -124,7 +134,7 @@ export function CloneOptionsModal(props: Props) {
 
   const cloneToRecurringInvoice = () => {
     setRecurringInvoice({
-      ...(invoice as unknown as RecurringInvoice),
+      ...(cloneDeep(invoice) as unknown as RecurringInvoice),
       id: '',
       number: '',
       documents: [],
@@ -141,6 +151,11 @@ export function CloneOptionsModal(props: Props) {
       partial_due_date: '',
       design_id: company.settings.invoice_design_id,
       client: undefined,
+      e_invoice: withLineEntries(
+        withOrderReference(invoice.e_invoice, 'Invoice', ''),
+        'Invoice',
+        []
+      ) as RecurringInvoice['e_invoice'],
     });
 
     navigate('/recurring_invoices/create?action=clone');
@@ -148,7 +163,7 @@ export function CloneOptionsModal(props: Props) {
 
   const cloneToPurchaseOrder = () => {
     setPurchaseOrder({
-      ...(invoice as unknown as PurchaseOrder),
+      ...(cloneDeep(invoice) as unknown as PurchaseOrder),
       id: '',
       number: '',
       documents: [],
@@ -166,6 +181,7 @@ export function CloneOptionsModal(props: Props) {
       expense_id: '',
       design_id: company.settings.purchase_order_design_id,
       vendor: undefined,
+      location_id: '',
     });
 
     navigate('/purchase_orders/create?action=clone');
